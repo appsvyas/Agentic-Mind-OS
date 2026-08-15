@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "AI Agent Operating System"
+description = "An AI company dashboard where a Manager agent receives jobs in plain language, spawns ephemeral worker agents that execute autonomously, logs every step, persists agent-created tools in a registry exposed via an MCP-style endpoint, and distills completed work into a searchable knowledge base."
+version = "1.0.0"
+id = "artifacts/agent-os"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 24372
+
+[services.development]
+run = "pnpm --filter @workspace/agent-os run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/agent-os", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/agent-os/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "24372"
+BASE_PATH = "/"
