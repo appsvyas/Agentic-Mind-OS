@@ -10,6 +10,14 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: jobs
+    description: Job orchestration
+  - name: tools
+    description: Persistent tool registry
+  - name: knowledge
+    description: Knowledge base
+  - name: dashboard
+    description: Dashboard aggregates
 paths:
   /healthz:
     get:
@@ -24,6 +32,172 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /jobs:
+    get:
+      operationId: listJobs
+      tags: [jobs]
+      summary: List all jobs, newest first
+      responses:
+        "200":
+          description: Jobs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Job"
+    post:
+      operationId: createJob
+      tags: [jobs]
+      summary: Submit a new job; the manager agent starts working on it asynchronously
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobInput"
+      responses:
+        "201":
+          description: Created job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+  /jobs/{id}:
+    get:
+      operationId: getJob
+      tags: [jobs]
+      summary: Get a job
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiMessage"
+  /jobs/{id}/agents:
+    get:
+      operationId: listJobAgents
+      tags: [jobs]
+      summary: List agents spawned for a job
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Agents
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Agent"
+  /jobs/{id}/steps:
+    get:
+      operationId: listJobSteps
+      tags: [jobs]
+      summary: List every step taken across all agents of a job, oldest first
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Steps
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Step"
+  /tools:
+    get:
+      operationId: listTools
+      tags: [tools]
+      summary: List all persistent tools in the registry
+      responses:
+        "200":
+          description: Tools
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Tool"
+  /tools/{id}:
+    get:
+      operationId: getTool
+      tags: [tools]
+      summary: Get a tool with full implementation source
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Tool
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tool"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiMessage"
+  /knowledge:
+    get:
+      operationId: listKnowledge
+      tags: [knowledge]
+      summary: List or search knowledge base entries, newest first
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Free-text search over title, content, and tags
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Knowledge entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/KnowledgeEntry"
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Aggregate counts for the dashboard
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +207,185 @@ components:
           type: string
       required:
         - status
-
+    ApiMessage:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    JobInput:
+      type: object
+      required: [request]
+      properties:
+        request:
+          type: string
+          minLength: 1
+          description: Plain-language description of what the user needs done
+    Job:
+      type: object
+      required: [id, request, title, status, createdAt]
+      properties:
+        id:
+          type: integer
+        request:
+          type: string
+        title:
+          type: string
+          description: Short title derived by the manager agent
+        status:
+          type: string
+          enum: [pending, analyzing, running, summarizing, completed, failed]
+        managerAnalysis:
+          type: ["string", "null"]
+          description: The manager agent's understanding of what is needed and its plan
+        summary:
+          type: ["string", "null"]
+          description: Plain-language summary written after completion
+        error:
+          type: ["string", "null"]
+        agentCount:
+          type: ["integer", "null"]
+          description: Number of agents spawned for this job
+        createdAt:
+          type: string
+        completedAt:
+          type: ["string", "null"]
+    Agent:
+      type: object
+      required: [id, jobId, name, role, status, createdAt]
+      properties:
+        id:
+          type: integer
+        jobId:
+          type: integer
+        name:
+          type: string
+        role:
+          type: string
+          description: One-line role description assigned by the manager
+        prompt:
+          type: ["string", "null"]
+          description: The full prompt the manager generated for this agent
+        status:
+          type: string
+          enum: [spawned, working, reporting, terminated, failed]
+        report:
+          type: ["string", "null"]
+          description: The agent's final report back to the manager
+        createdAt:
+          type: string
+        terminatedAt:
+          type: ["string", "null"]
+    Step:
+      type: object
+      required: [id, jobId, actor, kind, content, createdAt]
+      properties:
+        id:
+          type: integer
+        jobId:
+          type: integer
+        agentId:
+          type: ["integer", "null"]
+          description: Null for steps taken by the manager
+        actor:
+          type: string
+          description: Display name of who took the step (Manager or the worker agent's name)
+        kind:
+          type: string
+          enum:
+            [
+              analysis,
+              plan,
+              spawn,
+              thought,
+              tool_call,
+              tool_result,
+              tool_created,
+              kb_lookup,
+              report,
+              terminate,
+              summary,
+              kb_saved,
+              error,
+            ]
+        content:
+          type: string
+        createdAt:
+          type: string
+    Tool:
+      type: object
+      required: [id, name, description, inputSchema, usageCount, createdAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        description:
+          type: string
+        inputSchema:
+          description: JSON Schema for the tool's arguments
+        code:
+          type: ["string", "null"]
+          description: JavaScript implementation source
+        createdByAgent:
+          type: ["string", "null"]
+        jobId:
+          type: ["integer", "null"]
+        usageCount:
+          type: integer
+        lastUsedAt:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+    KnowledgeEntry:
+      type: object
+      required: [id, title, whatWasNeeded, whatWasDone, createdAt]
+      properties:
+        id:
+          type: integer
+        jobId:
+          type: ["integer", "null"]
+        title:
+          type: string
+        whatWasNeeded:
+          type: string
+        whatWasDone:
+          type: string
+        lessons:
+          type: ["string", "null"]
+        tags:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+    DashboardSummary:
+      type: object
+      required:
+        [
+          totalJobs,
+          activeJobs,
+          completedJobs,
+          failedJobs,
+          totalAgents,
+          totalTools,
+          totalToolCalls,
+          totalKnowledgeEntries,
+        ]
+      properties:
+        totalJobs:
+          type: integer
+        activeJobs:
+          type: integer
+        completedJobs:
+          type: integer
+        failedJobs:
+          type: integer
+        totalAgents:
+          type: integer
+        totalTools:
+          type: integer
+        totalToolCalls:
+          type: integer
+        totalKnowledgeEntries:
+          type: integer

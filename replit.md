@@ -1,45 +1,20 @@
-# [Project name]
+# Agent OS
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+## Overview
+An "AI company" operating system. Users submit jobs in plain language; a Manager agent (OpenAI via Replit AI integration, model gpt-5.6-terra) analyzes the request, consults the knowledge base, spawns ephemeral worker agents with generated mission prompts, runs each worker's agentic loop (tool creation, tool execution, KB search), terminates them after they report, then writes a plain-language summary and distills a knowledge base entry. Every step across all agents is recorded as an audit trail.
 
-## Run & Operate
+## Architecture
+- `artifacts/agent-os` — React + Vite frontend (wouter, TanStack Query via generated hooks from `@workspace/api-client-react`). Pages: dashboard `/`, jobs list, live job view (polls steps every 1.5s while running), tool registry, knowledge base.
+- `artifacts/api-server` — Express 5 API implementing `lib/api-spec/openapi.yaml`.
+  - `src/lib/engine/` — manager orchestration (`manager.ts`), worker agentic loop (`worker.ts`), sandboxed tool execution via node:vm (`toolRunner.ts`), LLM helpers (`llm.ts`).
+  - `src/routes/mcp.ts` — MCP-compatible JSON-RPC endpoint at `POST /api/mcp` (initialize, tools/list, tools/call) exposing the persistent tool registry; deliberately outside the OpenAPI contract.
+- `lib/db` — Drizzle schemas: jobs, agents, steps, tools, knowledge_entries.
+- Tools created by agents are pure-JS async function bodies executed in a VM sandbox (no network/fs); they persist forever in the registry and survive agent termination.
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
-
-## Stack
-
-- pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
-
-## Where things live
-
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
-
-## Architecture decisions
-
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
-
-## Product
-
-_Describe the high-level user-facing capabilities of this app once they exist._
+## Key gotchas
+- gpt-5.6-terra requires `reasoning_effort: "none"` when using function tools via the AI integrations proxy.
+- api-zod generated code needs zod/v4 import; the codegen script sed-rewrites it (`lib/api-spec/package.json`).
+- Endpoints with BOTH path and query params cause an orval TS2308 name collision (`<Op>Params`) — avoid that combination in the OpenAPI spec.
 
 ## User preferences
-
-_Populate as you build — explicit user instructions worth remembering across sessions._
-
-## Gotchas
-
-_Populate as you build — sharp edges, "always run X before Y" rules._
-
-## Pointers
-
-- See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+(none recorded yet)

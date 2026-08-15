@@ -1,0 +1,2 @@
+- [AI proxy tool calling](ai-proxy-tool-calling.md) — gpt-5.6-terra rejects function tools unless `reasoning_effort: "none"` is passed explicitly.
+- [Orval codegen pitfalls](orval-codegen-pitfalls.md) — generated zod uses v4 API (sed to zod/v4 in codegen script); never mix path+query params on one operation (TS2308).
