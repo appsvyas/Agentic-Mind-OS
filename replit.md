@@ -17,4 +17,4 @@ An "AI company" operating system. Users submit jobs in plain language; a Manager
 - Endpoints with BOTH path and query params cause an orval TS2308 name collision (`<Op>Params`) — avoid that combination in the OpenAPI spec.
 
 ## User preferences
-(none recorded yet)
+- No monolithic single-file code. Use a package-based structure: frontend and backend live in separate packages/artifacts (as the pnpm workspace already does), with shared code split into workspace libraries. Apply the same separation to any attached/imported repo.

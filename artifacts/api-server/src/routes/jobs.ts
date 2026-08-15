@@ -69,29 +69,32 @@ router.post("/jobs", async (req, res): Promise<void> => {
       .json({ error: "Too many job submissions. Try again later." });
     return;
   }
-  const [activeRow] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(jobsTable)
-    .where(
-      sql`${jobsTable.status} in ('pending','analyzing','running','summarizing')`,
-    );
-  if ((activeRow?.count ?? 0) >= MAX_ACTIVE_JOBS) {
-    res.status(429).json({
-      error: `At most ${MAX_ACTIVE_JOBS} jobs can run at once. Wait for one to finish.`,
-    });
-    return;
-  }
   const parsed = CreateJobBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const [job] = await db
-    .insert(jobsTable)
-    .values({ request: parsed.data.request })
-    .returning();
+  // Atomic admission: an advisory transaction lock serializes concurrent
+  // submissions so the active-job cap cannot be exceeded by racing requests.
+  const job = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(729184)`);
+    const [activeRow] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(jobsTable)
+      .where(
+        sql`${jobsTable.status} in ('pending','analyzing','running','summarizing')`,
+      );
+    if ((activeRow?.count ?? 0) >= MAX_ACTIVE_JOBS) return null;
+    const [created] = await tx
+      .insert(jobsTable)
+      .values({ request: parsed.data.request })
+      .returning();
+    return created ?? null;
+  });
   if (!job) {
-    res.status(500).json({ error: "Failed to create job" });
+    res.status(429).json({
+      error: `At most ${MAX_ACTIVE_JOBS} jobs can run at once. Wait for one to finish.`,
+    });
     return;
   }
 

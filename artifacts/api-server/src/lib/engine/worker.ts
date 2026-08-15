@@ -8,7 +8,11 @@ import {
 } from "@workspace/db";
 import { logStep } from "./steps";
 import { chatWithTools, type ChatMessage, type ChatTool } from "./llm";
-import { executeToolCode, callRegisteredTool } from "./toolRunner";
+import {
+  executeToolCode,
+  callRegisteredTool,
+  BUILTIN_TOOL_DESCRIPTORS,
+} from "./toolRunner";
 import { logger } from "../logger";
 
 const MAX_ITERATIONS = 10;
@@ -94,6 +98,9 @@ const BUILTIN_TOOLS: ChatTool[] = [
 ];
 
 async function listRegistryToolsForPrompt(): Promise<string> {
+  const builtinLines = BUILTIN_TOOL_DESCRIPTORS.map(
+    (t) => `- ${t.name} (built-in): ${t.description}`,
+  );
   const tools = await db
     .select({
       name: toolsTable.name,
@@ -102,8 +109,12 @@ async function listRegistryToolsForPrompt(): Promise<string> {
     .from(toolsTable)
     .orderBy(desc(toolsTable.usageCount))
     .limit(30);
-  if (tools.length === 0) return "The registry is currently empty.";
-  return tools.map((t) => `- ${t.name}: ${t.description}`).join("\n");
+  const lines = [
+    ...builtinLines,
+    ...tools.map((t) => `- ${t.name}: ${t.description}`),
+  ];
+  if (lines.length === 0) return "The registry is currently empty.";
+  return lines.join("\n");
 }
 
 export async function searchKnowledgeBase(query: string): Promise<string> {

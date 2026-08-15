@@ -1,8 +1,40 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { eq, sql } from "drizzle-orm";
 import { db, toolsTable, type Tool } from "@workspace/db";
+import {
+  runWebResearch,
+  WEB_RESEARCH_TOOL_NAME,
+  WEB_RESEARCH_DESCRIPTION,
+  WEB_RESEARCH_INPUT_SCHEMA,
+} from "./webResearch";
+
+/**
+ * Built-in host-side tools are not rows in the tools table; this synthetic
+ * record lets callers treat them uniformly with registry tools.
+ */
+const BUILTIN_WEB_RESEARCH_TOOL = {
+  id: -1,
+  name: WEB_RESEARCH_TOOL_NAME,
+  description: WEB_RESEARCH_DESCRIPTION,
+  inputSchema: WEB_RESEARCH_INPUT_SCHEMA,
+  code: null,
+  createdByAgent: "system",
+  jobId: null,
+  usageCount: 0,
+  lastUsedAt: null,
+  createdAt: new Date(0),
+} as unknown as Tool;
+
+export const BUILTIN_TOOL_DESCRIPTORS = [
+  {
+    name: WEB_RESEARCH_TOOL_NAME,
+    description: WEB_RESEARCH_DESCRIPTION,
+    inputSchema: WEB_RESEARCH_INPUT_SCHEMA,
+  },
+];
 
 const EXECUTION_TIMEOUT_MS = 6000;
 const MAX_OUTPUT_CHARS = 8000;
@@ -10,10 +42,25 @@ const MAX_CONCURRENT_EXECUTIONS = 4;
 
 let activeExecutions = 0;
 
-const SANDBOX_RUNNER = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../sandbox/run-tool.mjs",
-);
+// The server may run from src (tsx) or as a single esbuild bundle in dist/,
+// so walk upward from both the module location and the process cwd until the
+// package's sandbox/run-tool.mjs is found.
+function resolveSandboxRunner(): string {
+  const starts = [path.dirname(fileURLToPath(import.meta.url)), process.cwd()];
+  for (const start of starts) {
+    let dir = start;
+    for (let i = 0; i < 6; i++) {
+      const candidate = path.join(dir, "sandbox", "run-tool.mjs");
+      if (existsSync(candidate)) return candidate;
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  throw new Error("sandbox/run-tool.mjs not found relative to server");
+}
+
+const SANDBOX_RUNNER = resolveSandboxRunner();
 
 /**
  * Executes a registered tool's JavaScript implementation inside a QuickJS
@@ -122,6 +169,18 @@ export async function callRegisteredTool(
   name: string,
   args: unknown,
 ): Promise<{ ok: boolean; output: string; tool?: Tool }> {
+  if (name === WEB_RESEARCH_TOOL_NAME) {
+    try {
+      const output = await runWebResearch(args ?? {});
+      return { ok: true, output, tool: BUILTIN_WEB_RESEARCH_TOOL };
+    } catch (err) {
+      return {
+        ok: false,
+        output: `Tool "${name}" failed: ${err instanceof Error ? err.message : String(err)}`,
+        tool: BUILTIN_WEB_RESEARCH_TOOL,
+      };
+    }
+  }
   const [tool] = await db
     .select()
     .from(toolsTable)

@@ -1,6 +1,9 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, toolsTable } from "@workspace/db";
-import { callRegisteredTool } from "../lib/engine/toolRunner";
+import {
+  callRegisteredTool,
+  BUILTIN_TOOL_DESCRIPTORS,
+} from "../lib/engine/toolRunner";
 
 /**
  * A minimal MCP-compatible JSON-RPC 2.0 endpoint exposing the persistent
@@ -83,33 +86,47 @@ router.post("/mcp", async (req: Request, res: Response): Promise<void> => {
         jsonrpc: "2.0",
         id,
         result: {
-          tools: tools.map((t) => ({
-            name: t.name,
-            description: t.description,
-            inputSchema: t.inputSchema ?? { type: "object", properties: {} },
-          })),
+          tools: [
+            ...BUILTIN_TOOL_DESCRIPTORS,
+            ...tools.map((t) => ({
+              name: t.name,
+              description: t.description,
+              inputSchema: t.inputSchema ?? { type: "object", properties: {} },
+            })),
+          ],
         },
       });
       return;
     }
     case "tools/call": {
-      // Tool execution requires a bearer token when MCP_AUTH_TOKEN is set.
+      // Tool execution always requires a bearer token; fail closed if the
+      // server is misconfigured without one.
       const expectedToken = process.env.MCP_AUTH_TOKEN;
-      if (expectedToken) {
-        const header = req.headers.authorization ?? "";
-        const provided = header.startsWith("Bearer ") ? header.slice(7) : "";
-        if (provided !== expectedToken) {
-          res
-            .status(401)
-            .json(
-              rpcError(
-                id,
-                -32001,
-                "Unauthorized: tools/call requires a valid bearer token (MCP_AUTH_TOKEN).",
-              ),
-            );
-          return;
-        }
+      if (!expectedToken) {
+        res
+          .status(503)
+          .json(
+            rpcError(
+              id,
+              -32002,
+              "Server misconfigured: MCP_AUTH_TOKEN is not set; tools/call is disabled.",
+            ),
+          );
+        return;
+      }
+      const header = req.headers.authorization ?? "";
+      const provided = header.startsWith("Bearer ") ? header.slice(7) : "";
+      if (provided !== expectedToken) {
+        res
+          .status(401)
+          .json(
+            rpcError(
+              id,
+              -32001,
+              "Unauthorized: tools/call requires a valid bearer token (MCP_AUTH_TOKEN).",
+            ),
+          );
+        return;
       }
       const name = String(params?.name ?? "");
       const rawArgs = params?.arguments ?? {};
